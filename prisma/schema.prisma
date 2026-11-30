@@ -1,0 +1,146 @@
+// Rentora P2P Marketplace Prisma Schema
+// Configured with SQLite for instant local zero-config execution and 100% PostgreSQL / Supabase compatibility
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "./client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  avatar            String?
+  role              String    @default("RENTER") // "RENTER" | "OWNER" | "ADMIN"
+  bio               String?
+  phone             String?
+  identityVerified  Boolean   @default(false)
+  emailVerified     Boolean   @default(false)
+  phoneVerified     Boolean   @default(false)
+  stripeAccountId   String?   // Stripe Connect Account ID for payouts
+  rating            Float     @default(5.0)
+  reviewCount       Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  listings          Listing[]
+  bookingsAsRenter  Booking[] @relation("RenterBookings")
+  reviewsAuthored   Review[]  @relation("AuthoredReviews")
+  reviewsReceived   Review[]  @relation("ReceivedReviews")
+  messagesSent      Message[] @relation("SentMessages")
+  messagesReceived  Message[] @relation("ReceivedMessages")
+}
+
+model Listing {
+  id                 String              @id @default(cuid())
+  ownerId            String
+  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title              String
+  description        String
+  category           String              // Photography, Power Tools, Camping & Outdoors, Audio/Visual, Party Supplies, Drone & Tech
+  tags               String              // comma-separated tags or JSON
+  hourlyRate         Float?              // Per hour rental pricing
+  dailyRate          Float               // Base daily rental rate
+  weeklyRate         Float?              // Discounted weekly rental rate
+  replacementValue   Float               // Total replacement cost
+  securityDeposit    Float               // Refundable security deposit hold
+  location           String              // Display location e.g. "Mission District, San Francisco, CA"
+  city               String
+  neighborhood       String?
+  lat                Float?
+  lng                Float?
+  minRentalDays      Int                 @default(1)
+  status             String              @default("ACTIVE") // ACTIVE, PAUSED, DRAFT
+  images             String              // JSON serialized array of image URLs
+  featured           Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  bookings           Booking[]
+  availabilityBlocks AvailabilityBlock[]
+}
+
+model AvailabilityBlock {
+  id         String   @id @default(cuid())
+  listingId  String
+  listing    Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  startDate  DateTime
+  endDate    DateTime
+  reason     String?  // "Maintenance", "Owner Reserved", "Booked"
+  createdAt  DateTime @default(now())
+}
+
+model Booking {
+  id                    String         @id @default(cuid())
+  listingId             String
+  listing               Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  renterId              String
+  renter                User           @relation("RenterBookings", fields: [renterId], references: [id], onDelete: Cascade)
+  startDate             DateTime
+  endDate               DateTime
+  durationDays          Int            @default(1)
+  dailyRateSnapshot     Float
+  rentalFee             Float
+  serviceFee            Float          // Platform commission / service charge
+  depositAmount         Float          // Pre-authorized refundable deposit
+  totalFee              Float          // rentalFee + serviceFee + depositAmount
+  status                String         @default("PENDING") // PENDING, ACCEPTED, ACTIVE, COMPLETED, CANCELLED, DISPUTED
+  stripePaymentIntentId String?
+  stripeDepositHoldId   String?
+  
+  // Handover / Check-in condition report
+  checkInVerified       Boolean        @default(false)
+  checkInAt             DateTime?
+  checkInPhotos         String?        // JSON array of photo URLs
+  checkInNotes          String?
+
+  // Return / Check-out condition report
+  returnVerified        Boolean        @default(false)
+  returnAt              DateTime?
+  returnPhotos          String?        // JSON array of photo URLs
+  returnNotes           String?
+
+  // Dispute & Claim fields
+  disputeStatus         String         @default("NONE") // NONE, OPEN, RESOLVED_REFUNDED, RESOLVED_CLAIM_ACCEPTED, DISMISSED
+  disputeReason         String?
+  disputeClaimAmount    Float?
+  disputeResolutionNotes String?
+
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  reviews               Review[]
+  messages              Message[]
+}
+
+model Review {
+  id           String   @id @default(cuid())
+  bookingId    String
+  booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User     @relation("AuthoredReviews", fields: [authorId], references: [id], onDelete: Cascade)
+  targetUserId String
+  targetUser   User     @relation("ReceivedReviews", fields: [targetUserId], references: [id], onDelete: Cascade)
+  rating       Int      // 1 to 5 stars
+  comment      String
+  roleContext  String   // "AS_RENTER" or "AS_OWNER"
+  createdAt    DateTime @default(now())
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  bookingId  String?
+  booking    Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  senderId   String
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiverId String
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  content    String
+  timestamp  DateTime @default(now())
+  read       Boolean  @default(false)
+}
